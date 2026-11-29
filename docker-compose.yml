@@ -11,6 +11,23 @@ services:
       timeout: 3s
       retries: 10
 
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: skywatch
+      POSTGRES_USER: skywatch
+      # Local development only; provide POSTGRES_PASSWORD through the shell or .env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skywatch-dev-only}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skywatch -d skywatch"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   ingestor:
     build: ./services/ingestor
     environment:
@@ -26,4 +43,26 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # processor, api and web are added in Week 1, days 2-4.
+  processor:
+    build:
+      context: ./services
+      dockerfile: processor/Dockerfile
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      STREAM_NAME: skywatch:events
+      DATABASE_URL: postgresql://skywatch:${POSTGRES_PASSWORD:-skywatch-dev-only}@postgres:5432/skywatch
+      CONSUMER_GROUP: skywatch-processors
+      CONSUMER_NAME: processor-1
+      METRICS_PORT: "8002"
+      STALE_AFTER_SECONDS: "60"
+    ports:
+      - "8002:8002"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

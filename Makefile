@@ -15,6 +15,8 @@ peek: ## Show stream size and the 3 newest entries
 
 test: ## Run unit tests (add each new service here as it appears)
 	cd services/ingestor && python -m pytest -q
+	cd services/processor && python -m pytest -q
 
 lint: ## Lint all services
 	cd services/ingestor && ruff check .
+	cd services/processor && ruff check .
