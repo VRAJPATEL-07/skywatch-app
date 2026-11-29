@@ -1,0 +1,20 @@
+services:
+  redis:
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+
+  postgres:
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+
+  ingestor:
+    ports:
+      - "${INGESTOR_METRICS_HOST_PORT:-8001}:8001"
+
+  processor:
+    ports:
+      - "${PROCESSOR_METRICS_HOST_PORT:-8002}:8002"
+
+  api:
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"

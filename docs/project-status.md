@@ -4,7 +4,7 @@ Last audited: 2026-11-29
 
 ## Current milestone
 
-**Week 1, Day 3 — FastAPI: VERIFIED**
+**Week 1, Day 4 — Frontend and Nginx: VERIFIED**
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Last audited: 2026-11-29
 | Day 1 — Simulator and ingestor | VERIFIED | 34 ingestor tests pass; freshly built ingestor and processor exchanged flight/weather events through Redis during the Compose runtime check. |
 | Day 2 — Processor and PostgreSQL | VERIFIED | 16 processor tests pass; Compose runtime persisted flight/weather rows, acknowledged events, and reported zero consumer lag and pending messages. |
 | Day 3 — FastAPI | VERIFIED | 10 API tests pass; Docker API image builds; live health, readiness, flight, airport briefing, status, and metrics endpoints were exercised. |
-| Day 4 — Frontend and Nginx | NOT STARTED | No frontend implementation exists. |
+| Day 4 — Frontend and Nginx | VERIFIED | Frontend tests/build, Nginx image, Compose startup, health and SPA checks, and all required API proxy routes passed. |
 | Day 5 — Docker and application quality | IN PROGRESS | Day 1/2 services use multi-stage, non-root images and Compose health checks for dependencies; broader application checks and pre-commit setup remain. |
 | Week 2 — Kubernetes and CI | NOT STARTED | No Kubernetes, Helm, or CI implementation exists. |
 | Week 3 — GitOps and security | NOT STARTED | No ArgoCD or policy implementation exists. |
@@ -45,8 +45,34 @@ Last audited: 2026-11-29
 | API Docker image and Compose startup | VERIFIED | Image built; API container became healthy after processor schema readiness. |
 | API tests | VERIFIED | 10 focused tests passed. |
 
+## Day 4 component status
+
+| Component | Status | Evidence / notes |
+|---|---|---|
+| Flight map and marker selection | VERIFIED | Browser check rendered 50 API-backed aircraft markers over OpenStreetMap tiles; clicking a marker opened its popup and selected its flight details. |
+| Flight list and details | VERIFIED | Uses the existing `/flights` response contract; loading, empty, search, retry, and refresh-error states are implemented. |
+| Airport weather briefing | VERIFIED | ICAO lookup uses `/airports/{icao}/briefing`; missing weather and API errors are represented without fabricated values. |
+| Dependency status and freshness | VERIFIED | Reads `/status` fields (`status`, `database`, `redis`); latest flight `observed_at` and `is_stale` drive the freshness indicator and 60-second stale warning. |
+| Frontend tests and production build | VERIFIED | `npm test` and `npm run build` passed; `npm audit` reported zero vulnerabilities. |
+| Nginx reverse proxy and Compose web service | VERIFIED | Nginx serves the SPA on container port 8080, proxies `/api/` to `api:8000`, and passes health, SPA, API, and upstream-error checks. |
+
 ## Tests and verification
 
+- `npm test` in `services/web`: **7 passed** (API client relative-path/status/error cases and flight freshness thresholds).
+- `npm run build` in `services/web`: **passed** TypeScript project build and Vite production bundle.
+- `npm ci` in `services/web`: **passed** from the package lockfile; zero dependency advisories.
+- `npm audit` in `services/web`: **0 vulnerabilities**.
+- Live Vite proxy checks: **passed** for `/api/status`, `/api/flights`, and `/api/airports/KJFK/briefing` against the Compose API on an alternate host port.
+- Browser check: **passed** with API-backed flight markers, marker-to-detail selection, KJFK weather/alert details, and a 320px layout without horizontal overflow; production Compose rendered 75 current flight entries.
+- `docker compose config -q`: **passed**; default configuration publishes only the web port (8080).
+- `docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q`: **passed**; development override retains direct host ports.
+- `docker compose build web`: **passed**; Node build stage and Nginx runtime image built successfully.
+- `docker compose up --build -d`: **blocked by host port 8080 already being in use**. Full stack startup then **passed** with `WEB_HOST_PORT=18080`; all health-checked services were healthy.
+- Nginx container health and `GET /`, `GET /flights/live` SPA fallback: **passed** (HTTP 200).
+- Nginx-proxied `/api/flights?limit=1`, `/api/status`, and `/api/airports/KJFK/briefing`: **passed**; status fields were all `ok`, and the briefing included weather.
+- API error behavior through Nginx: **passed**; FastAPI 404 remained a JSON 404, API downtime returned the configured JSON 503, and API recovery restored proxy responses.
+- Production bundle inspection: **passed**; API requests remain relative `/api/...` paths and contain no Vite localhost proxy target.
+- Runtime inspection: web image is **22.1 MB**, runs as UID/GID **101:101**, and shares the Compose default network with API. Only the web container has a host-published port.
 - `python -m pytest -q` in `services/ingestor`: **34 passed**.
 - `python -m pytest -q` in `services/processor`: **16 passed**.
 - `python -m pytest -q` in `services/api`: **10 passed** (one upstream Starlette pending-deprecation warning).
@@ -62,7 +88,7 @@ Last audited: 2026-11-29
 
 ## In progress
 
-- Day 5 application-wide quality work, including the frontend and broader cross-service quality checks.
+- Day 5 application-wide quality work and broader cross-service quality checks.
 
 ## Blocked milestones
 
@@ -70,16 +96,15 @@ Last audited: 2026-11-29
 
 ## Missing components
 
-- Day 4 Leaflet frontend, airport briefing panel, and Nginx reverse proxy.
 - Remaining roadmap infrastructure and operations work, which is intentionally deferred.
 
 ## Known issues and audit limitations
 
-- `skywatch-app-connected` is the canonical repository; the original and backup folders remain untouched safety copies.
+- Current checkout is `skywatch-app` on `day-4-frontend-nginx`; changes remain uncommitted.
 - Existing ingestor files pass Ruff lint but are not all Ruff-formatted; they were not reformatted as an unrelated change during the Day 2 implementation.
 - PostgreSQL Compose credentials are for local development only. Set `POSTGRES_PASSWORD` to a non-default value for local use; no production credential handling is implemented.
-- Compose host ports can be overridden with `API_HOST_PORT`, `POSTGRES_HOST_PORT`, `REDIS_HOST_PORT`, `INGESTOR_METRICS_HOST_PORT`, and `PROCESSOR_METRICS_HOST_PORT` when another local stack uses the defaults.
+- The default Compose stack publishes only `WEB_HOST_PORT` (8080). Port 8080 was occupied during verification, so the stack was tested on 18080. `docker-compose.dev.yml` opts into direct host bindings for local development and diagnostics.
 
 ## Next recommended task
 
-Start **Day 4 — Frontend and Nginx**: add the Leaflet map, airport briefing panel, stale-data banner, and reverse proxy.
+Continue with **Day 5 — Docker and application quality**: complete the remaining cross-service quality checks and pre-commit setup.
