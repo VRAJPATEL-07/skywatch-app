@@ -2,5 +2,13 @@ tests/
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
+.venv/
+venv/
 requirements-dev.txt
 pytest.ini
+.env
+.env.*
+*.pem
+*.key
+*.log

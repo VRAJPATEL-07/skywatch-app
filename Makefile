@@ -1,9 +1,14 @@
-.PHONY: up down logs peek test lint
+.PHONY: up down down-clean logs peek test lint
 
 up: ## Start the complete stack in the background
 	docker compose up --build -d
 
-down: ## Stop the stack and remove volumes
+down: ## Stop the stack and preserve volumes
+	docker compose down
+
+# WARNING: Destructive. This permanently removes Compose-managed volumes,
+# including PostgreSQL database data.
+down-clean: ## DANGEROUS: permanently remove Compose-managed volumes and data
 	docker compose down -v
 
 logs: ## Follow logs

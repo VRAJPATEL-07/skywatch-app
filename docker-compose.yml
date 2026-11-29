@@ -1,3 +1,9 @@
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   redis:
     image: redis:7-alpine
@@ -10,14 +16,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
 
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: skywatch
       POSTGRES_USER: skywatch
-      # Local development only; provide POSTGRES_PASSWORD through the shell or .env.
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skywatch-dev-only}
+      # Required for local development; set in the ignored .env file.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local .env file}
     expose:
       - "5432"
     volumes:
@@ -27,6 +37,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
 
   ingestor:
     build: ./services/ingestor
@@ -41,7 +56,28 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os, re, urllib.request, redis;
+          client=redis.Redis.from_url(os.environ["REDIS_URL"], socket_connect_timeout=2, socket_timeout=2);
+          client.ping();
+          metrics=urllib.request.urlopen("http://127.0.0.1:8001/metrics", timeout=2).read().decode();
+          match=re.search(r"^ingest_lag_seconds\s+([0-9.eE+-]+)$", metrics, re.M);
+          assert match and float(match.group(1)) <= max(30.0, 3 * float(os.environ["FLIGHT_INTERVAL_SEC"]))
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   processor:
     build:
@@ -50,7 +86,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       STREAM_NAME: skywatch:events
-      DATABASE_URL: postgresql://skywatch:${POSTGRES_PASSWORD:-skywatch-dev-only}@postgres:5432/skywatch
+      DATABASE_URL: postgresql://skywatch:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local .env file}@postgres:5432/skywatch
       CONSUMER_GROUP: skywatch-processors
       CONSUMER_NAME: processor-1
       METRICS_PORT: "8002"
@@ -68,20 +104,25 @@ services:
           "CMD",
           "python",
           "-c",
-          "import os, psycopg; conn=psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=2); conn.execute('SELECT 1 FROM flights LIMIT 0'); conn.close()",
+          "import os, psycopg, redis; conn=psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=2); conn.execute('SELECT 1 FROM flights LIMIT 0'); conn.close(); client=redis.Redis.from_url(os.environ['REDIS_URL'], decode_responses=True, socket_connect_timeout=2, socket_timeout=2); groups=client.xinfo_groups(os.environ['STREAM_NAME']); assert any(group['name']==os.environ['CONSUMER_GROUP'] for group in groups); client.close()",
         ]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 10s
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   api:
     build:
       context: ./services
       dockerfile: api/Dockerfile
     environment:
-      DATABASE_URL: postgresql://skywatch:${POSTGRES_PASSWORD:-skywatch-dev-only}@postgres:5432/skywatch
+      DATABASE_URL: postgresql://skywatch:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local .env file}@postgres:5432/skywatch
       REDIS_URL: redis://redis:6379/0
       STALE_AFTER_SECONDS: "60"
     expose:
@@ -103,6 +144,11 @@ services:
       timeout: 3s
       retries: 5
     restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   web:
     build: ./services/web
@@ -128,6 +174,11 @@ services:
       retries: 5
       start_period: 5s
     restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
 volumes:
   postgres_data:

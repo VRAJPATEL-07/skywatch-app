@@ -13,7 +13,7 @@ class Settings:
     stream_name: str = "skywatch:events"
     consumer_group: str = "skywatch-processors"
     consumer_name: str = "processor-1"
-    database_url: str = "postgresql://skywatch:skywatch@localhost:5432/skywatch"
+    database_url: str = ""
     metrics_port: int = 8002
     batch_size: int = 100
     block_ms: int = 1000
@@ -35,6 +35,8 @@ class Settings:
             claim_idle_ms=int(env.get("CLAIM_IDLE_MS", cls.claim_idle_ms)),
             stale_after_seconds=int(env.get("STALE_AFTER_SECONDS", cls.stale_after_seconds)),
         )
+        if not settings.database_url:
+            raise ValueError("DATABASE_URL must be set")
         if not settings.stream_name or not settings.consumer_group or not settings.consumer_name:
             raise ValueError("STREAM_NAME, CONSUMER_GROUP, and CONSUMER_NAME must not be empty")
         if settings.metrics_port < 1 or settings.metrics_port > 65535:
