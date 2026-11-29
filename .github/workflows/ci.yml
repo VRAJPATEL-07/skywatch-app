@@ -1,0 +1,186 @@
+name: SkyWatch CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend - ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - ingestor
+          - processor
+          - api
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            services/${{ matrix.service }}/requirements.txt
+            services/${{ matrix.service }}/requirements-dev.txt
+
+      - name: Install service dependencies
+        id: install
+        run: python -m pip install -r requirements-dev.txt
+        working-directory: services/${{ matrix.service }}
+
+      - name: Run pytest
+        run: python -m pytest -q
+        working-directory: services/${{ matrix.service }}
+
+      - name: Run Ruff
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: python -m ruff check .
+        working-directory: services/${{ matrix.service }}
+
+  frontend:
+    name: Frontend tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: services/web
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Run frontend tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+  compose:
+    name: Docker Compose validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      POSTGRES_PASSWORD: ci-compose-validation-not-a-secret
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate production Compose configuration
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.yml config --format json > "$RUNNER_TEMP/compose-production.json"
+          python - "$RUNNER_TEMP/compose-production.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as file:
+              services = json.load(file)["services"]
+
+          published = [name for name, service in services.items() if service.get("ports")]
+          web_ports = services.get("web", {}).get("ports", [])
+          if published != ["web"] or len(web_ports) != 1:
+              raise SystemExit("Production Compose must publish only the web service")
+          if web_ports[0].get("target") != 8080 or str(web_ports[0].get("published")) != "8080":
+              raise SystemExit("Production Compose must publish web container port 8080")
+          print("Production Compose publishes only web:8080")
+          PY
+
+      - name: Validate development Compose configuration
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config --format json > "$RUNNER_TEMP/compose-development.json"
+          python - "$RUNNER_TEMP/compose-development.json" <<'PY'
+          import json
+          import sys
+
+          expected_ports = {
+              "redis": "6379",
+              "postgres": "5432",
+              "ingestor": "8001",
+              "processor": "8002",
+              "api": "8000",
+          }
+          with open(sys.argv[1], encoding="utf-8") as file:
+              services = json.load(file)["services"]
+
+          for name, expected_port in expected_ports.items():
+              ports = services.get(name, {}).get("ports", [])
+              if len(ports) != 1:
+                  raise SystemExit(f"{name} must have exactly one development host port")
+              port = ports[0]
+              if (
+                  port.get("host_ip") != "127.0.0.1"
+                  or str(port.get("target")) != expected_port
+                  or str(port.get("published")) != expected_port
+              ):
+                  raise SystemExit(f"{name} development port must bind to loopback:{expected_port}")
+          print("Development-only ports bind to loopback with existing port numbers")
+          PY
+
+  docker-images:
+    name: Build - ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: ingestor
+            context: ./services/ingestor
+            file: ./services/ingestor/Dockerfile
+          - service: processor
+            context: ./services
+            file: ./services/processor/Dockerfile
+          - service: api
+            context: ./services
+            file: ./services/api/Dockerfile
+          - service: web
+            context: ./services/web
+            file: ./services/web/Dockerfile
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image without pushing
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: false
+          cache-from: type=gha,scope=skywatch-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=skywatch-${{ matrix.service }}

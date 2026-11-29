@@ -5,5 +5,8 @@ coverage/
 .env
 .env.*
 !.env.example
+.npmrc
+*.pem
+*.key
 npm-debug.log*
 src/**/*.test.ts

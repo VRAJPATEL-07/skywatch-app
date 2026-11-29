@@ -1,0 +1,35 @@
+# Version control and local metadata
+.git/
+.hg/
+.svn/
+
+# Python caches and virtual environments
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+**/.coverage
+**/htmlcov/
+**/.venv/
+**/venv/
+**/env/
+
+# Test and development-only files
+**/tests/
+**/requirements-dev.txt
+**/pytest.ini
+**/ruff.toml
+
+# Frontend build and package artifacts
+**/node_modules/
+**/dist/
+**/coverage/
+
+# Local secrets, certificates and logs
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.log
