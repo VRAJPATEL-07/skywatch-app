@@ -1,0 +1,1 @@
+"""SkyWatch Redis stream processor."""

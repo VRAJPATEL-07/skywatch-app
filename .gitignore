@@ -10,8 +10,18 @@ htmlcov/
 
 # Env and secrets
 .env
+.env.*
+!.env.example
 *.pem
 *.key
+
+# Build and dependency outputs
+node_modules/
+dist/
+build/
+
+# Logs
+*.log
 
 # Editors / OS
 .vscode/

@@ -8,10 +8,12 @@ containers, Kubernetes, Helm, GitOps (ArgoCD), CI/CD, Terraform and SRE basics.
 
 ## Status
 
-Week 1, Day 1: simulator and ingestor. Nothing else exists yet.
+Current milestone: Week 1, Day 2 — processor and PostgreSQL. See
+[docs/project-status.md](docs/project-status.md) for audited implementation and verification
+status.
 
 ```
-simulator ─► ingestor ─► Redis stream ─► (processor ─► Postgres ─► api ─► web: coming next)
+simulator ─► ingestor ─► Redis stream ─► processor ─► PostgreSQL ─► (API and web: next)
 ```
 
 ## Quick start (Docker)
@@ -23,8 +25,16 @@ make logs
 make down
 ```
 
-Prometheus metrics: <http://localhost:8001/metrics> (`ingest_lag_seconds`,
-`upstream_errors_total{source}`, `ingest_records_published_total{type}`).
+The local stack includes Redis, PostgreSQL, the ingestor, and the processor. PostgreSQL
+uses a local-development-only password by default; override it with `POSTGRES_PASSWORD`
+when needed. `make down` removes the development database volume.
+
+Prometheus metrics:
+
+- Ingestor: <http://localhost:8001/metrics> (`ingest_lag_seconds`,
+  `upstream_errors_total{source}`, `ingest_records_published_total{type}`)
+- Processor: <http://localhost:8002/metrics> (`processor_events_processed_total`,
+  `processor_errors_total`, `stale_flights`, `low_visibility_airports`)
 
 ## Run without Docker
 
@@ -38,20 +48,33 @@ docker run --rm -p 6379:6379 redis:7-alpine &   # any local Redis works
 python -m ingestor
 ```
 
-## Configuration (ingestor)
+## Configuration
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `MODE` | `simulator` | `simulator` (live mode is not implemented yet) |
-| `REDIS_URL` | `redis://localhost:6379/0` | Redis connection |
-| `STREAM_NAME` | `skywatch:events` | Stream to write to |
-| `STREAM_MAXLEN` | `10000` | Approximate stream cap |
-| `SIM_FLIGHTS` | `25` | Number of simulated aircraft |
-| `SIM_SEED` | unset | Set for a reproducible simulation |
-| `SIM_TIME_SCALE` | `60` | Simulated seconds per real second |
-| `FLIGHT_INTERVAL_SEC` | `5` | Flight publish interval |
-| `WEATHER_INTERVAL_SEC` | `60` | Weather publish interval |
-| `METRICS_PORT` | `8001` | Prometheus endpoint |
+Ingestor settings are listed in `services/ingestor/ingestor/config.py`. Processor settings
+include `REDIS_URL`, `STREAM_NAME`, `CONSUMER_GROUP`, `CONSUMER_NAME`, `DATABASE_URL`,
+`METRICS_PORT`, `BATCH_SIZE`, `BLOCK_MS`, `CLAIM_IDLE_MS`, and `STALE_AFTER_SECONDS`.
+The processor uses Redis consumer groups, retries pending entries after the configured
+idle interval, and acknowledges only after the PostgreSQL transaction succeeds.
+
+## Development checks
+
+Install the service-specific development requirements and run their tests and lint:
+
+```bash
+cd services/ingestor
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+ruff check .
+
+cd ../processor
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+ruff check .
+```
+
+For the local integration stack, run `docker compose up --build -d`, then inspect
+`docker compose ps` and `docker compose logs processor`. The API and frontend are not
+implemented yet.
 
 ## Layout
 
