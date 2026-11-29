@@ -1,0 +1,29 @@
+services:
+  redis:
+    image: redis:7-alpine
+    # Dev only: no persistence, so `docker compose down` gives a clean slate.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ingestor:
+    build: ./services/ingestor
+    environment:
+      MODE: simulator
+      REDIS_URL: redis://redis:6379/0
+      SIM_FLIGHTS: "25"
+      FLIGHT_INTERVAL_SEC: "5"
+      WEATHER_INTERVAL_SEC: "60"
+    ports:
+      - "8001:8001" # Prometheus metrics: http://localhost:8001/metrics
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # processor, api and web are added in Week 1, days 2-4.

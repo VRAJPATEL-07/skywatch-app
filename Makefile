@@ -1,0 +1,20 @@
+.PHONY: up down logs peek test lint
+
+up: ## Start the stack in the background
+	docker compose up --build -d
+
+down: ## Stop the stack and remove volumes
+	docker compose down -v
+
+logs: ## Follow logs
+	docker compose logs -f
+
+peek: ## Show stream size and the 3 newest entries
+	docker compose exec redis redis-cli XLEN skywatch:events
+	docker compose exec redis redis-cli XREVRANGE skywatch:events + - COUNT 3
+
+test: ## Run unit tests (add each new service here as it appears)
+	cd services/ingestor && python -m pytest -q
+
+lint: ## Lint all services
+	cd services/ingestor && ruff check .
