@@ -8,26 +8,32 @@ containers, Kubernetes, Helm, GitOps (ArgoCD), CI/CD, Terraform and SRE basics.
 
 ## Status
 
-Current milestone: Week 1, Day 2 — processor and PostgreSQL. See
+Current milestone: Week 1, Day 3 — FastAPI. See
 [docs/project-status.md](docs/project-status.md) for audited implementation and verification
 status.
 
 ```
-simulator ─► ingestor ─► Redis stream ─► processor ─► PostgreSQL ─► (API and web: next)
+simulator ─► ingestor ─► Redis stream ─► processor ─► PostgreSQL ─► FastAPI ─► (web: next)
 ```
 
 ## Quick start (Docker)
 
 ```bash
-make up      # redis + ingestor
+make up      # start the complete local stack
 make peek    # see the stream filling with flights and weather
 make logs
 make down
 ```
 
-The local stack includes Redis, PostgreSQL, the ingestor, and the processor. PostgreSQL
-uses a local-development-only password by default; override it with `POSTGRES_PASSWORD`
-when needed. `make down` removes the development database volume.
+The local stack includes Redis, PostgreSQL, the ingestor, the processor, and the API.
+PostgreSQL uses a local-development-only password by default; override it with
+`POSTGRES_PASSWORD` when needed. `make down` removes the development database volume.
+If the default local ports are already in use, set `API_HOST_PORT`, `POSTGRES_HOST_PORT`,
+`REDIS_HOST_PORT`, `INGESTOR_METRICS_HOST_PORT`, or `PROCESSOR_METRICS_HOST_PORT` before
+running Compose.
+
+API: <http://localhost:8000> (`/flights`, `/flights/{id}`,
+`/airports/{icao}/briefing`, `/status`, `/health`, `/ready`, `/metrics`).
 
 Prometheus metrics:
 
@@ -35,6 +41,8 @@ Prometheus metrics:
   `upstream_errors_total{source}`, `ingest_records_published_total{type}`)
 - Processor: <http://localhost:8002/metrics> (`processor_events_processed_total`,
   `processor_errors_total`, `stale_flights`, `low_visibility_airports`)
+- API: <http://localhost:8000/metrics> (`skywatch_api_requests_total`,
+  `skywatch_api_request_duration_seconds`)
 
 ## Run without Docker
 
@@ -70,11 +78,15 @@ cd ../processor
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ruff check .
+
+cd ../api
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+ruff check .
 ```
 
 For the local integration stack, run `docker compose up --build -d`, then inspect
-`docker compose ps` and `docker compose logs processor`. The API and frontend are not
-implemented yet.
+`docker compose ps` and `docker compose logs api processor`.
 
 ## Layout
 

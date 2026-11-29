@@ -4,7 +4,7 @@ services:
     # Dev only: no persistence, so `docker compose down` gives a clean slate.
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
-      - "6379:6379"
+      - "${REDIS_HOST_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -19,7 +19,7 @@ services:
       # Local development only; provide POSTGRES_PASSWORD through the shell or .env.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-skywatch-dev-only}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -37,7 +37,7 @@ services:
       FLIGHT_INTERVAL_SEC: "5"
       WEATHER_INTERVAL_SEC: "60"
     ports:
-      - "8001:8001" # Prometheus metrics: http://localhost:8001/metrics
+      - "${INGESTOR_METRICS_HOST_PORT:-8001}:8001"
     depends_on:
       redis:
         condition: service_healthy
@@ -56,12 +56,52 @@ services:
       METRICS_PORT: "8002"
       STALE_AFTER_SECONDS: "60"
     ports:
-      - "8002:8002"
+      - "${PROCESSOR_METRICS_HOST_PORT:-8002}:8002"
     depends_on:
       redis:
         condition: service_healthy
       postgres:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os, psycopg; conn=psycopg.connect(os.environ['DATABASE_URL'], connect_timeout=2); conn.execute('SELECT 1 FROM flights LIMIT 0'); conn.close()",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./services
+      dockerfile: api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://skywatch:${POSTGRES_PASSWORD:-skywatch-dev-only}@postgres:5432/skywatch
+      REDIS_URL: redis://redis:6379/0
+      STALE_AFTER_SECONDS: "60"
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      processor:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     restart: unless-stopped
 
 volumes:

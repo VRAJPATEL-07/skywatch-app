@@ -1,6 +1,6 @@
 .PHONY: up down logs peek test lint
 
-up: ## Start the stack in the background
+up: ## Start the complete stack in the background
 	docker compose up --build -d
 
 down: ## Stop the stack and remove volumes
@@ -16,7 +16,9 @@ peek: ## Show stream size and the 3 newest entries
 test: ## Run unit tests (add each new service here as it appears)
 	cd services/ingestor && python -m pytest -q
 	cd services/processor && python -m pytest -q
+	cd services/api && python -m pytest -q
 
 lint: ## Lint all services
 	cd services/ingestor && ruff check .
 	cd services/processor && ruff check .
+	cd services/api && ruff check .
